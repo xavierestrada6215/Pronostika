@@ -1,7 +1,7 @@
 import requests
 from datetime import datetime, timedelta
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse # <--- 1. Importar JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import math
 
@@ -10,15 +10,19 @@ NASA_API_KEY = "XAGC8IHl7BEtkaJ0UcPhAQhQmKEoQGZMxPev0Z1y"
 
 app = FastAPI()
 
-# Configuración de CORS (añadí tu URL de vercel por si acaso)
-origins = ["http://localhost:8080", "http://localhost:5173", "https://pronostika.vercel.app"]
+# --- CONFIGURACIÓN DE CORS CORREGIDA ---
+# Esta expresión regular permite tu dominio de producción Y cualquier subdominio de Vercel
+origin_regex = "https://(pronostika\.vercel\.app|.*-omahars-projects\.vercel\.app)"
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origin_regex=origin_regex, # <--- Cambio clave: de allow_origins a allow_origin_regex
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ... El resto de tu código de backend no necesita cambios ...
 
 # --- LÓGICA (SIN CAMBIOS) ---
 def simulate_hourly_temps(min_temp, max_temp):
@@ -140,4 +144,3 @@ async def get_forecast_data(lat: float, lon: float, date: str):
     except requests.exceptions.RequestException as e:
         print(f"Error calling the Open-Meteo API: {e}")
         return JSONResponse(content={"error": "The weather forecast could not be obtained."}, status_code=500, headers=cache_headers)
-

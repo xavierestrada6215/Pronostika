@@ -346,9 +346,9 @@ async function fetchAllWeatherData() {
 
   try {
     const historicalPromise = fetch(
-      `http://127.0.0.1:8000/weather?lat=${lat}&lon=${lon}&day=${
-        selectedDay.value
-      }&month=${Number(selectedMonth.value) + 1}&year=${selectedYear.value}`
+      `/api/weather?lat=${lat}&lon=${lon}&day=${selectedDay.value}&month=${
+        Number(selectedMonth.value) + 1
+      }&year=${selectedYear.value}`
     );
 
     if (diffDays > 10) {
@@ -368,7 +368,7 @@ async function fetchAllWeatherData() {
     } else {
       viewMode.value = "forecast";
       const forecastPromise = fetch(
-        `http://127.0.0.1:8000/forecast?lat=${lat}&lon=${lon}&date=${selectedFullDate.value}`
+        `/api/forecast?lat=${lat}&lon=${lon}&date=${selectedFullDate.value}`
       );
       const [historicalRes, forecastRes] = await Promise.all([
         historicalPromise,

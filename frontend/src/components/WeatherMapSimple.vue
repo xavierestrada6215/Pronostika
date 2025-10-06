@@ -212,13 +212,11 @@ async function fetchWeather() {
 
     const [historicalRes, forecastRes] = await Promise.all([
       fetch(
-        `http://127.0.0.1:8000/weather?lat=${lat}&lon=${lon}&day=${
-          selectedDay.value
-        }&month=${Number(selectedMonth.value) + 1}&year=${selectedYear.value}`
+        `/api/weather?lat=${lat}&lon=${lon}&day=${selectedDay.value}&month=${
+          Number(selectedMonth.value) + 1
+        }&year=${selectedYear.value}`
       ),
-      fetch(
-        `http://127.0.0.1:8000/forecast?lat=${lat}&lon=${lon}&date=${formattedDate}`
-      ),
+      fetch(`/api/forecast?lat=${lat}&lon=${lon}&date=${formattedDate}`),
     ]);
 
     const historicalData = historicalRes.ok ? await historicalRes.json() : null;

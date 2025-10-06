@@ -10,7 +10,7 @@ NASA_API_KEY = "XAGC8IHl7BEtkaJ0UcPhAQhQmKEoQGZMxPev0Z1y"
 
 app = FastAPI()
 
-# Configuración de CORS
+# Configuración de CORS (añadí tu URL de vercel por si acaso)
 origins = ["http://localhost:8080", "http://localhost:5173", "https://pronostika.vercel.app"]
 app.add_middleware(
     CORSMiddleware,
@@ -70,7 +70,6 @@ def generate_recommendations(summary):
     if not recs: recs.append("👍 The weather at this time of year is usually pleasant, with no notable extreme conditions.")
     return recs
 
-# Preparamos el header que vamos a añadir a todas las respuestas
 cache_headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
 @app.get("/weather")
@@ -86,9 +85,7 @@ async def get_weather_data(lat: float, lon: float, day: int, month: int, year: i
     if not historical_yearly_data: return JSONResponse(content={"error": "Historical data could not be obtained."}, headers=cache_headers)
     summary = { "temp": round(sum(d['temp'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "min": round(sum(d['min'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "max": round(sum(d['max'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "rain": round(sum(d['rain'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "rainProb": int(sum(d['rainProb'] for d in historical_yearly_data) / len(historical_yearly_data)), "wind": int(sum(d['wind'] for d in historical_yearly_data) / len(historical_yearly_data)), "hourly_data": historical_yearly_data[0]['hourly_data'], }
     recommendations = generate_recommendations(summary)
-    
     response_data = { "historical_summary": summary, "historical_yearly_data": historical_yearly_data, "recommendations": recommendations }
-    # <--- 2. Usar JSONResponse para construir la respuesta
     return JSONResponse(content=response_data, headers=cache_headers)
 
 @app.get("/forecast")
@@ -96,7 +93,6 @@ async def get_forecast_data(lat: float, lon: float, date: str):
     target_date = datetime.strptime(date, "%Y-%m-%d")
     today = datetime.now()
     if (target_date - today).days > 10:
-        # <--- 2. Usar JSONResponse también aquí
         return JSONResponse(content={"status": "unavailable", "message": "Forecast not available for dates more than 10 days in advance."}, headers=cache_headers)
 
     is_past_date = target_date < today
@@ -139,10 +135,9 @@ async def get_forecast_data(lat: float, lon: float, date: str):
             hourly_data.append({ "hour": hourly_data_response['time'][i].split("T")[1], "temp": hourly_data_response['temperature_2m'][i] })
         
         response_data = { "main_day": main_day_data, "forecast": forecast_days, "hourly_data": hourly_data }
-        # <--- 2. Usar JSONResponse para la respuesta final
         return JSONResponse(content=response_data, headers=cache_headers)
 
     except requests.exceptions.RequestException as e:
         print(f"Error calling the Open-Meteo API: {e}")
-        # <--- 2. Usar JSONResponse también en el error
         return JSONResponse(content={"error": "The weather forecast could not be obtained."}, status_code=500, headers=cache_headers)
+

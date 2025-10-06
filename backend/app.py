@@ -1,6 +1,7 @@
 import requests
 from datetime import datetime, timedelta
-from fastapi import FastAPI, Response
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse # <--- 1. Importar JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import math
 
@@ -69,8 +70,6 @@ def generate_recommendations(summary):
     if not recs: recs.append("👍 The weather at this time of year is usually pleasant, with no notable extreme conditions.")
     return recs
 
-# --- RESPUESTAS CON HEADERS ANTI-CACHÉ ---
-
 # Preparamos el header que vamos a añadir a todas las respuestas
 cache_headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
@@ -84,20 +83,21 @@ async def get_weather_data(lat: float, lon: float, day: int, month: int, year: i
             weather_report = get_nasa_historical_weather_for_date(lat, lon, target_date)
             if weather_report: historical_yearly_data.append(weather_report)
         except ValueError: continue
-    if not historical_yearly_data: return Response(content={"error": "Historical data could not be obtained."}, headers=cache_headers)
+    if not historical_yearly_data: return JSONResponse(content={"error": "Historical data could not be obtained."}, headers=cache_headers)
     summary = { "temp": round(sum(d['temp'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "min": round(sum(d['min'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "max": round(sum(d['max'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "rain": round(sum(d['rain'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "rainProb": int(sum(d['rainProb'] for d in historical_yearly_data) / len(historical_yearly_data)), "wind": int(sum(d['wind'] for d in historical_yearly_data) / len(historical_yearly_data)), "hourly_data": historical_yearly_data[0]['hourly_data'], }
     recommendations = generate_recommendations(summary)
     
-    # Añadimos el header a la respuesta
-    return Response(content=str({ "historical_summary": summary, "historical_yearly_data": historical_yearly_data, "recommendations": recommendations }).replace("'", '"'), headers=cache_headers, media_type="application/json")
-
+    response_data = { "historical_summary": summary, "historical_yearly_data": historical_yearly_data, "recommendations": recommendations }
+    # <--- 2. Usar JSONResponse para construir la respuesta
+    return JSONResponse(content=response_data, headers=cache_headers)
 
 @app.get("/forecast")
 async def get_forecast_data(lat: float, lon: float, date: str):
     target_date = datetime.strptime(date, "%Y-%m-%d")
     today = datetime.now()
     if (target_date - today).days > 10:
-        return Response(content=str({"status": "unavailable", "message": "Forecast not available for dates more than 10 days in advance."}).replace("'", '"'), headers=cache_headers, media_type="application/json")
+        # <--- 2. Usar JSONResponse también aquí
+        return JSONResponse(content={"status": "unavailable", "message": "Forecast not available for dates more than 10 days in advance."}, headers=cache_headers)
 
     is_past_date = target_date < today
     diff_days = (today - target_date).days if is_past_date else -1
@@ -119,18 +119,18 @@ async def get_forecast_data(lat: float, lon: float, date: str):
         data = response.json()
         daily_data = data['daily']
         rain_prob = 0
-        if "precipitation_probability_max" in daily_data:
-            rain_prob = daily_data['precipitation_probability_max'][0] if daily_data['precipitation_probability_max'] else 0
-        elif "precipitation_sum" in daily_data:
+        if "precipitation_probability_max" in daily_data and daily_data['precipitation_probability_max'][0] is not None:
+            rain_prob = daily_data['precipitation_probability_max'][0]
+        elif "precipitation_sum" in daily_data and daily_data['precipitation_sum'][0] is not None:
             precipitation_sum = daily_data['precipitation_sum'][0]
-            if precipitation_sum is not None and precipitation_sum > 0.1:
+            if precipitation_sum > 0.1:
                 rain_prob = min(100, int(20 + precipitation_sum * 10))
         
         main_day_data = { "date": daily_data['time'][0], "max": daily_data['temperature_2m_max'][0], "min": daily_data['temperature_2m_min'][0], "rainProb": rain_prob, "weatherCode": daily_data['weather_code'][0], }
         forecast_days = []
         if len(daily_data['time']) > 1:
             for i in range(1, len(daily_data['time'])):
-                 prob_forecast = daily_data['precipitation_probability_max'][i] if daily_data['precipitation_probability_max'] else 0
+                 prob_forecast = daily_data['precipitation_probability_max'][i] if daily_data['precipitation_probability_max'][i] is not None else 0
                  forecast_days.append({ "date": daily_data['time'][i], "max": daily_data['temperature_2m_max'][i], "min": daily_data['temperature_2m_min'][i], "rainProb": prob_forecast, "weatherCode": daily_data['weather_code'][i], })
         
         hourly_data_response = data['hourly']
@@ -138,10 +138,11 @@ async def get_forecast_data(lat: float, lon: float, date: str):
         for i in range(24): 
             hourly_data.append({ "hour": hourly_data_response['time'][i].split("T")[1], "temp": hourly_data_response['temperature_2m'][i] })
         
-        # Añadimos el header a la respuesta
-        return Response(content=str({ "main_day": main_day_data, "forecast": forecast_days, "hourly_data": hourly_data }).replace("'", '"'), headers=cache_headers, media_type="application/json")
+        response_data = { "main_day": main_day_data, "forecast": forecast_days, "hourly_data": hourly_data }
+        # <--- 2. Usar JSONResponse para la respuesta final
+        return JSONResponse(content=response_data, headers=cache_headers)
 
     except requests.exceptions.RequestException as e:
         print(f"Error calling the Open-Meteo API: {e}")
-        return Response(content={"error": "The weather forecast could not be obtained."}, headers=cache_headers)
-
+        # <--- 2. Usar JSONResponse también en el error
+        return JSONResponse(content={"error": "The weather forecast could not be obtained."}, status_code=500, headers=cache_headers)

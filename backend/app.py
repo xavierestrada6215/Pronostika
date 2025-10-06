@@ -1,6 +1,6 @@
 import requests
 from datetime import datetime, timedelta
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 import math
 
@@ -10,7 +10,7 @@ NASA_API_KEY = "XAGC8IHl7BEtkaJ0UcPhAQhQmKEoQGZMxPev0Z1y"
 app = FastAPI()
 
 # Configuración de CORS
-origins = ["http://localhost:8080", "http://localhost:5173"]
+origins = ["http://localhost:8080", "http://localhost:5173", "https://pronostika.vercel.app"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -18,6 +18,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# --- LÓGICA (SIN CAMBIOS) ---
 def simulate_hourly_temps(min_temp, max_temp):
     if min_temp is None or max_temp is None or min_temp == -999 or max_temp == -999:
         return [{"hour": f"{i}:00", "temp": 0} for i in range(24)]
@@ -67,6 +69,11 @@ def generate_recommendations(summary):
     if not recs: recs.append("👍 The weather at this time of year is usually pleasant, with no notable extreme conditions.")
     return recs
 
+# --- RESPUESTAS CON HEADERS ANTI-CACHÉ ---
+
+# Preparamos el header que vamos a añadir a todas las respuestas
+cache_headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
 @app.get("/weather")
 async def get_weather_data(lat: float, lon: float, day: int, month: int, year: int):
     historical_yearly_data = []
@@ -77,71 +84,64 @@ async def get_weather_data(lat: float, lon: float, day: int, month: int, year: i
             weather_report = get_nasa_historical_weather_for_date(lat, lon, target_date)
             if weather_report: historical_yearly_data.append(weather_report)
         except ValueError: continue
-    if not historical_yearly_data: return {"error": "Historical data could not be obtained."}
+    if not historical_yearly_data: return Response(content={"error": "Historical data could not be obtained."}, headers=cache_headers)
     summary = { "temp": round(sum(d['temp'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "min": round(sum(d['min'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "max": round(sum(d['max'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "rain": round(sum(d['rain'] for d in historical_yearly_data) / len(historical_yearly_data), 1), "rainProb": int(sum(d['rainProb'] for d in historical_yearly_data) / len(historical_yearly_data)), "wind": int(sum(d['wind'] for d in historical_yearly_data) / len(historical_yearly_data)), "hourly_data": historical_yearly_data[0]['hourly_data'], }
     recommendations = generate_recommendations(summary)
-    return { "historical_summary": summary, "historical_yearly_data": historical_yearly_data, "recommendations": recommendations }
+    
+    # Añadimos el header a la respuesta
+    return Response(content=str({ "historical_summary": summary, "historical_yearly_data": historical_yearly_data, "recommendations": recommendations }).replace("'", '"'), headers=cache_headers, media_type="application/json")
+
 
 @app.get("/forecast")
 async def get_forecast_data(lat: float, lon: float, date: str):
     target_date = datetime.strptime(date, "%Y-%m-%d")
     today = datetime.now()
-
     if (target_date - today).days > 10:
-        return {"status": "unavailable", "message": "Forecast not available for dates more than 10 days in advance."}
+        return Response(content=str({"status": "unavailable", "message": "Forecast not available for dates more than 10 days in advance."}).replace("'", '"'), headers=cache_headers, media_type="application/json")
 
     is_past_date = target_date < today
     diff_days = (today - target_date).days if is_past_date else -1
 
-    # Choose of API
     if is_past_date and diff_days > 90:
         base_url = "https://archive-api.open-meteo.com/v1/archive"
         end_date_str = date
-        # Para fechas antiguas, pedimos 'precipitation_sum'
         daily_params_str = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"
     else:
         base_url = "https://api.open-meteo.com/v1/forecast"
         end_date_str = (target_date + timedelta(days=4)).strftime("%Y-%m-%d")
-        # Para fechas recientes, pedimos 'precipitation_probability_max'
         daily_params_str = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
 
-    params = {
-        "latitude": lat, "longitude": lon,
-        "daily": daily_params_str,
-        "hourly": "temperature_2m,weather_code", "timezone": "auto", "start_date": date,
-        "end_date": end_date_str
-    }
+    params = { "latitude": lat, "longitude": lon, "daily": daily_params_str, "hourly": "temperature_2m,weather_code", "timezone": "auto", "start_date": date, "end_date": end_date_str }
     
     try:
         response = requests.get(base_url, params=params)
         response.raise_for_status()
         data = response.json()
-
         daily_data = data['daily']
-        #Rain Prob.
         rain_prob = 0
         if "precipitation_probability_max" in daily_data:
-            rain_prob = daily_data['precipitation_probability_max'][0]
+            rain_prob = daily_data['precipitation_probability_max'][0] if daily_data['precipitation_probability_max'] else 0
         elif "precipitation_sum" in daily_data:
             precipitation_sum = daily_data['precipitation_sum'][0]
             if precipitation_sum is not None and precipitation_sum > 0.1:
                 rain_prob = min(100, int(20 + precipitation_sum * 10))
-
-        main_day_data = { "date": daily_data['time'][0], "max": daily_data['temperature_2m_max'][0], "min": daily_data['temperature_2m_min'][0], "rainProb": rain_prob, "weatherCode": daily_data['weather_code'][0], }
         
+        main_day_data = { "date": daily_data['time'][0], "max": daily_data['temperature_2m_max'][0], "min": daily_data['temperature_2m_min'][0], "rainProb": rain_prob, "weatherCode": daily_data['weather_code'][0], }
         forecast_days = []
         if len(daily_data['time']) > 1:
             for i in range(1, len(daily_data['time'])):
-                 prob_forecast = daily_data['precipitation_probability_max'][i]
+                 prob_forecast = daily_data['precipitation_probability_max'][i] if daily_data['precipitation_probability_max'] else 0
                  forecast_days.append({ "date": daily_data['time'][i], "max": daily_data['temperature_2m_max'][i], "min": daily_data['temperature_2m_min'][i], "rainProb": prob_forecast, "weatherCode": daily_data['weather_code'][i], })
-
+        
         hourly_data_response = data['hourly']
         hourly_data = []
         for i in range(24): 
             hourly_data.append({ "hour": hourly_data_response['time'][i].split("T")[1], "temp": hourly_data_response['temperature_2m'][i] })
         
-        return { "main_day": main_day_data, "forecast": forecast_days, "hourly_data": hourly_data }
+        # Añadimos el header a la respuesta
+        return Response(content=str({ "main_day": main_day_data, "forecast": forecast_days, "hourly_data": hourly_data }).replace("'", '"'), headers=cache_headers, media_type="application/json")
 
     except requests.exceptions.RequestException as e:
         print(f"Error calling the Open-Meteo API: {e}")
-        return {"error": "The weather forecast could not be obtained."}
+        return Response(content={"error": "The weather forecast could not be obtained."}, headers=cache_headers)
+

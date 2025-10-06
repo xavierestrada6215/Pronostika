@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 import math
 
 #API
-NASA_API_KEY = "XAGC8IHl7BEtkaJ0UcPhAQhQmKEoQGZMxPev0Z1y"
+import os
+NASA_API_KEY = os.getenv("XAGC8IHl7BEtkaJ0UcPhAQhQmKEoQGZMxPev0Z1y")
 
 app = FastAPI()
 
